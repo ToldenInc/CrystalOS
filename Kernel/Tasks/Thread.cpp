@@ -149,15 +149,23 @@ Thread::BlockResult Thread::block_impl(BlockTimeout const& timeout, Blocker& blo
     if (auto& block_timeout = blocker.override_timeout(timeout); !block_timeout.is_infinite()) {
         // Process::kill_all_threads may be called at any time, which will mark all
         // threads to die. In that case
-        timer_was_added = TimerQueue::the().add_timer_without_id(*m_block_timer, block_timeout.clock_id(), block_timeout.absolute_time(), [&]() {
+        // The timer callback may be dispatched on another processor. Keep only a
+        // weak reference here so a delayed callback cannot dereference a Thread
+        // whose finalization has already completed.
+        auto weak_this = try_make_weak_ptr().release_value_but_fixme_should_propagate_errors();
+        timer_was_added = TimerQueue::the().add_timer_without_id(*m_block_timer, block_timeout.clock_id(), block_timeout.absolute_time(), [weak_this = move(weak_this), &timeout_unblocked]() {
+            auto thread = weak_this.strong_ref();
+            if (!thread)
+                return;
+
             VERIFY(!Processor::current_in_irq());
             VERIFY(!g_scheduler_lock.is_locked_by_current_processor());
-            VERIFY(!m_block_lock.is_locked_by_current_processor());
+            VERIFY(!thread->m_block_lock.is_locked_by_current_processor());
             // NOTE: this may execute on the same or any other processor!
             SpinlockLocker scheduler_lock(g_scheduler_lock);
-            SpinlockLocker block_lock(m_block_lock);
-            if (m_blocker && !timeout_unblocked.exchange(true))
-                unblock();
+            SpinlockLocker block_lock(thread->m_block_lock);
+            if (thread->m_blocker && !timeout_unblocked.exchange(true))
+                thread->unblock();
         });
         if (!timer_was_added) {
             // Timeout is already in the past
