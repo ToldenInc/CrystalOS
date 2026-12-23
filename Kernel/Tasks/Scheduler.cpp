@@ -59,8 +59,10 @@ static inline u32 thread_priority_to_priority_index(u32 thread_priority)
     // to a index into g_ready_queues where 0 is the highest priority bucket
     VERIFY(thread_priority >= THREAD_PRIORITY_MIN && thread_priority <= THREAD_PRIORITY_MAX);
     constexpr u32 thread_priority_count = THREAD_PRIORITY_MAX - THREAD_PRIORITY_MIN + 1;
-    static_assert(thread_priority_count > 0);
-    auto priority_bucket = ((thread_priority_count - (thread_priority - THREAD_PRIORITY_MIN)) / thread_priority_count) * (ThreadReadyQueues::count - 1);
+    static_assert(thread_priority_count > 1);
+    // Spread the complete priority range across the ready-queue buckets.
+    // Higher thread priorities map to lower bucket indices, which are selected first.
+    auto priority_bucket = ((THREAD_PRIORITY_MAX - thread_priority) * (ThreadReadyQueues::count - 1)) / (thread_priority_count - 1);
     VERIFY(priority_bucket < ThreadReadyQueues::count);
     return priority_bucket;
 }
