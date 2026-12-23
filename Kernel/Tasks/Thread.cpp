@@ -147,8 +147,6 @@ Thread::BlockResult Thread::block_impl(BlockTimeout const& timeout, Blocker& blo
     m_blocker = &blocker;
 
     if (auto& block_timeout = blocker.override_timeout(timeout); !block_timeout.is_infinite()) {
-        // Process::kill_all_threads may be called at any time, which will mark all
-        // threads to die. In that case
         // The timer callback may be dispatched on another processor. Keep only a
         // weak reference here so a delayed callback cannot dereference a Thread
         // whose finalization has already completed.
