@@ -100,6 +100,11 @@ void TimerQueue::add_timer_locked(NonnullRefPtr<Timer> timer)
         // Most timers are scheduled at or after the current tail. Preserve
         // deadline ordering without walking the entire queue in that case.
         queue.list.append(timer.leak_ref());
+    } else if (timer_expiration < queue.list.first()->m_expires) {
+        // An earlier-than-head timer can be inserted directly. Use a strict
+        // comparison so timers with equal deadlines retain insertion order.
+        queue.list.prepend(timer.leak_ref());
+        queue.next_timer_due = timer_expiration;
     } else {
         Timer* following_timer = nullptr;
         for (auto& t : queue.list) {
