@@ -48,13 +48,22 @@ FlatPtr address_for_kernel_symbol(StringView name)
 
 KernelSymbol const* symbolicate_kernel_address(FlatPtr address)
 {
-    if (address < g_lowest_kernel_symbol_address || address > g_highest_kernel_symbol_address)
+    if (address < g_lowest_kernel_symbol_address || address > g_highest_kernel_symbol_address || s_symbol_count == 0)
         return nullptr;
-    for (unsigned i = 0; i < s_symbol_count; ++i) {
-        if (address < s_symbols[i + 1].address)
-            return &s_symbols[i];
+
+    // The symbol table is emitted in ascending address order by mkmap.sh.
+    // Find the first symbol above the address, then use its predecessor.
+    size_t low = 0;
+    size_t high = s_symbol_count;
+    while (low < high) {
+        auto mid = low + (high - low) / 2;
+        if (s_symbols[mid].address <= address)
+            low = mid + 1;
+        else
+            high = mid;
     }
-    return nullptr;
+
+    return low ? &s_symbols[low - 1] : nullptr;
 }
 
 UNMAP_AFTER_INIT static void load_kernel_symbols_from_data(Bytes buffer)
