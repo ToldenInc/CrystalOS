@@ -222,6 +222,9 @@ RoutingDecision route_to(IPv4Address const& target, IPv4Address const& source, R
             local_adapter = adapter;
     });
 
+    // IPv4 netmasks are contiguous, so their unsigned values increase
+    // with prefix length. Track the mask itself rather than the destination
+    // network address, which is not a reliable measure of prefix specificity.
     u32 longest_prefix_match = 0;
     routing_table().for_each([&target_addr, &matches, &longest_prefix_match, &chosen_route](auto& route) {
         auto route_addr = route.destination.to_u32();
@@ -239,17 +242,10 @@ RoutingDecision route_to(IPv4Address const& target, IPv4Address const& source, R
             return;
         }
 
-        if ((target_addr & route_mask) == (route_addr & route_mask) && (route_addr != 0)) {
-            auto prefix = (target_addr & (route_addr & route_mask));
-
-            if (chosen_route && prefix == longest_prefix_match) {
-                chosen_route = (route.netmask.to_u32() > chosen_route->netmask.to_u32()) ? route : chosen_route;
-                dbgln_if(ROUTING_DEBUG, "Found a matching prefix match. Using longer netmask: {}", chosen_route->netmask);
-            }
-
-            if (prefix > longest_prefix_match) {
+        if ((target_addr & route_mask) == (route_addr & route_mask) && route_addr != 0) {
+            if (route_mask > longest_prefix_match) {
                 dbgln_if(ROUTING_DEBUG, "Found a longer prefix match - route: {}, netmask: {}", route.destination.to_string(), route.netmask);
-                longest_prefix_match = prefix;
+                longest_prefix_match = route_mask;
                 chosen_route = route;
             }
         }
