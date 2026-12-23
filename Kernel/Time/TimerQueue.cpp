@@ -184,7 +184,10 @@ void TimerQueue::fire()
         VERIFY(timer);
         VERIFY(queue.next_timer_due == timer->m_expires);
 
-        while (timer && timer->now(true) > timer->m_expires) {
+        // All timers in this queue use the same clock domain. Take one coarse
+        // timestamp for this firing pass instead of reading the clock per timer.
+        auto now = timer->now(true);
+        while (timer && now > timer->m_expires) {
             queue.list.remove(*timer);
 
             m_timers_executing.append(*timer);
