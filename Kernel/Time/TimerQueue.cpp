@@ -96,6 +96,10 @@ void TimerQueue::add_timer_locked(NonnullRefPtr<Timer> timer)
     if (queue.list.is_empty()) {
         queue.list.append(timer.leak_ref());
         queue.next_timer_due = timer_expiration;
+    } else if (queue.list.last()->m_expires <= timer_expiration) {
+        // Most timers are scheduled at or after the current tail. Preserve
+        // deadline ordering without walking the entire queue in that case.
+        queue.list.append(timer.leak_ref());
     } else {
         Timer* following_timer = nullptr;
         for (auto& t : queue.list) {
@@ -104,14 +108,11 @@ void TimerQueue::add_timer_locked(NonnullRefPtr<Timer> timer)
                 break;
             }
         }
-        if (following_timer) {
-            bool next_timer_needs_update = queue.list.first() == following_timer;
-            queue.list.insert_before(*following_timer, timer.leak_ref());
-            if (next_timer_needs_update)
-                queue.next_timer_due = timer_expiration;
-        } else {
-            queue.list.append(timer.leak_ref());
-        }
+        VERIFY(following_timer);
+        bool next_timer_needs_update = queue.list.first() == following_timer;
+        queue.list.insert_before(*following_timer, timer.leak_ref());
+        if (next_timer_needs_update)
+            queue.next_timer_due = timer_expiration;
     }
 }
 
