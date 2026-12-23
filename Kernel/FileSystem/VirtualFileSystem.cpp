@@ -1032,7 +1032,15 @@ ErrorOr<NonnullRefPtr<Custody>> VirtualFileSystem::resolve_path(VFSRootContext c
 
 ErrorOr<NonnullRefPtr<Custody>> VirtualFileSystem::resolve_path(Process const& process, VFSRootContext const& vfs_root_context, Credentials const& credentials, StringView path, CustodyBase const& base, RefPtr<Custody>* out_parent, int options, int symlink_recursion_level)
 {
-    auto base_custody = TRY(base.resolve());
+    if (path.is_empty())
+        return EINVAL;
+
+    // Absolute paths always start at this process's VFS root, so avoid resolving
+    // a potentially unrelated dirfd/base custody before walking them.
+    auto base_custody = path[0] == '/'
+        ? vfs_root_context.root_custody().with([](auto& custody) -> NonnullRefPtr<Custody> { return custody; })
+        : TRY(base.resolve());
+
     // FIXME: The errors returned by resolve_path_without_veil can leak information about paths that are not unveiled,
     //        e.g. when the error is EACCESS or similar.
     auto custody = TRY(resolve_path_without_veil(vfs_root_context, credentials, path, base_custody, out_parent, options, symlink_recursion_level));
@@ -1069,11 +1077,9 @@ ErrorOr<NonnullRefPtr<Custody>> VirtualFileSystem::resolve_path_without_veil(VFS
 
     GenericLexer path_lexer(path);
 
-    auto vfs_root_context_custody = vfs_root_context.root_custody().with([](auto& custody) -> NonnullRefPtr<Custody> {
-        return custody;
-    });
-
-    NonnullRefPtr<Custody> custody = path[0] == '/' ? vfs_root_context_custody : base;
+    // The caller has already selected the correct starting custody: the VFS
+    // root for absolute paths, or the resolved dirfd/base for relative paths.
+    NonnullRefPtr<Custody> custody = move(base);
     bool extra_iteration = path[path.length() - 1] == '/';
 
     while (!path_lexer.is_eof() || extra_iteration) {
